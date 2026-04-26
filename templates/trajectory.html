@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Round {{ rnd }} — Stock Performance</h2>
+  <p>These charts show the 6-month percentage change for each stock.
+    Hover over any point to see the exact value. Both charts use the same scale for direct comparison.</p>
+
+  <!-- Stock A chart -->
+  <div style="background:var(--gray);border-radius:12px;padding:20px;margin-bottom:20px;border:1px solid var(--border);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+      <div>
+        <div style="font-weight:bold;color:var(--navy);font-size:16px;">Stock A — {{ sa }}</div>
+        <div style="font-size:13px;color:var(--muted);">6-month return: <strong style="color:#0F6E56;">+{{ ga }}%</strong></div>
+      </div>
+      <div id="tooltipA" style="background:white;border:1px solid var(--border);border-radius:8px;padding:8px 14px;font-size:13px;display:none;text-align:right;min-width:140px;">
+        <div id="ttDayA" style="color:var(--muted);font-size:11px;margin-bottom:2px;"></div>
+        <div id="ttValA" style="font-weight:bold;font-size:17px;color:#0F6E56;"></div>
+      </div>
+    </div>
+    <canvas id="chartA" style="width:100%;height:200px;background:white;border-radius:8px;border:1px solid var(--border);display:block;cursor:crosshair;" width="700" height="200"></canvas>
+    <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;padding:0 4px;">
+      <span>Month 1</span><span>Month 2</span><span>Month 3</span><span>Month 4</span><span>Month 5</span><span>Month 6</span>
+    </div>
+  </div>
+
+  <!-- Stock B chart -->
+  <div style="background:var(--gray);border-radius:12px;padding:20px;margin-bottom:24px;border:1px solid var(--border);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+      <div>
+        <div style="font-weight:bold;color:var(--navy);font-size:16px;">Stock B — {{ sb }}</div>
+        <div style="font-size:13px;color:var(--muted);">6-month return: <strong style="color:#6B21A8;">+{{ gb }}%</strong></div>
+      </div>
+      <div id="tooltipB" style="background:white;border:1px solid var(--border);border-radius:8px;padding:8px 14px;font-size:13px;display:none;text-align:right;min-width:140px;">
+        <div id="ttDayB" style="color:var(--muted);font-size:11px;margin-bottom:2px;"></div>
+        <div id="ttValB" style="font-weight:bold;font-size:17px;color:#6B21A8;"></div>
+      </div>
+    </div>
+    <canvas id="chartB" style="width:100%;height:200px;background:white;border-radius:8px;border:1px solid var(--border);display:block;cursor:crosshair;" width="700" height="200"></canvas>
+    <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px;padding:0 4px;">
+      <span>Month 1</span><span>Month 2</span><span>Month 3</span><span>Month 4</span><span>Month 5</span><span>Month 6</span>
+    </div>
+  </div>
+
+  <a href="{{ next_url }}" class="btn btn-full">Next →</a>
+</div>
+
+<script>
+var pctA = {{ pct_a | safe }};
+var pctB = {{ pct_b | safe }};
+
+// Add subtle intraday detail
+function addIntraday(pts, seed){
+  var out=[],s=seed;
+  function rnd(){s=(s*9301+49297)%233280;return s/233280;}
+  for(var i=0;i<pts.length;i++){
+    out.push(pts[i]);
+    if(i<pts.length-1){
+      for(var j=1;j<=3;j++){
+        var interp=pts[i]+(pts[i+1]-pts[i])*(j/4);
+        var noise=(rnd()-0.5)*2*0.04; // tiny noise in pct space
+        out.push(+(interp+noise).toFixed(3));
+      }
+    }
+  }
+  return out;
+}
+
+var dA=addIntraday(pctA,1001);
+var dB=addIntraday(pctB,2002);
+
+// Y-axis: 0% to 8% — SAME for both charts — FIXED SCALE
+var Y_MIN = -1.0;
+var Y_MAX =  8.0;
+
+function drawChart(cid, pts, color, tipId, dayId, valId){
+  var canvas=document.getElementById(cid);
+  if(!canvas)return;
+  var rect=canvas.getBoundingClientRect();
+  canvas.width=rect.width||700; canvas.height=rect.height||200;
+  var ctx=canvas.getContext('2d');
+  var W=canvas.width,H=canvas.height;
+  var pad={top:20,right:20,bottom:30,left:55};
+  var cW=W-pad.left-pad.right,cH=H-pad.top-pad.bottom;
+
+  function px(i){return pad.left+(i/(pts.length-1))*cW;}
+  function py(v){return pad.top+((Y_MAX-v)/(Y_MAX-Y_MIN))*cH;}
+
+  function draw(hlIdx){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='white';ctx.fillRect(0,0,W,H);
+
+    // Y-axis grid and labels
+    var yTicks=[0,1,2,3,4,5,6,7,8];
+    yTicks.forEach(function(v){
+      var y=py(v);
+      ctx.strokeStyle=v===0?'#94A3B8':'#F1F5F9';
+      ctx.lineWidth=v===0?1.5:1;
+      ctx.setLineDash(v===0?[6,4]:[]);
+      ctx.beginPath();ctx.moveTo(pad.left,y);ctx.lineTo(W-pad.right,y);ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle='#94A3B8';ctx.font='10px Arial';ctx.textAlign='right';
+      ctx.fillText(v+'%',pad.left-6,y+3);
+    });
+
+    // Y axis label
+    ctx.save();ctx.translate(13,pad.top+cH/2);ctx.rotate(-Math.PI/2);
+    ctx.fillStyle='#64748B';ctx.font='bold 10px Arial';ctx.textAlign='center';
+    ctx.fillText('Change (%)',0,0);ctx.restore();
+
+    // Month dividers
+    for(var m=1;m<6;m++){
+      ctx.strokeStyle='#F8FAFC';ctx.lineWidth=1;ctx.setLineDash([]);
+      ctx.beginPath();ctx.moveTo(pad.left+(m/6)*cW,pad.top);ctx.lineTo(pad.left+(m/6)*cW,pad.top+cH);ctx.stroke();
+    }
+
+    // Axes
+    ctx.strokeStyle='#CBD5E1';ctx.lineWidth=1.5;ctx.setLineDash([]);
+    ctx.beginPath();ctx.moveTo(pad.left,pad.top);ctx.lineTo(pad.left,pad.top+cH);ctx.lineTo(pad.left+cW,pad.top+cH);ctx.stroke();
+
+    // Gradient fill
+    var grad=ctx.createLinearGradient(0,pad.top,0,pad.top+cH);
+    var rgb=color==='#0F6E56'?'15,110,86':'107,33,168';
+    grad.addColorStop(0,'rgba('+rgb+',0.15)');grad.addColorStop(1,'rgba('+rgb+',0.00)');
+    ctx.beginPath();
+    for(var i=0;i<pts.length;i++){if(i===0)ctx.moveTo(px(i),py(pts[i]));else ctx.lineTo(px(i),py(pts[i]));}
+    ctx.lineTo(px(pts.length-1),pad.top+cH);ctx.lineTo(px(0),pad.top+cH);ctx.closePath();
+    ctx.fillStyle=grad;ctx.fill();
+
+    // Line
+    ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([]);
+    for(var i=0;i<pts.length;i++){if(i===0)ctx.moveTo(px(i),py(pts[i]));else ctx.lineTo(px(i),py(pts[i]));}
+    ctx.stroke();
+
+    // Start/end dots
+    [[0,pts[0]],[pts.length-1,pts[pts.length-1]]].forEach(function(p){
+      ctx.beginPath();ctx.arc(px(p[0]),py(p[1]),4,0,Math.PI*2);
+      ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
+    });
+
+    // Crosshair
+    if(hlIdx!==null&&hlIdx>=0&&hlIdx<pts.length){
+      var hx=px(hlIdx),hy=py(pts[hlIdx]);
+      ctx.strokeStyle='rgba(100,116,139,0.45)';ctx.lineWidth=1;ctx.setLineDash([5,4]);
+      ctx.beginPath();ctx.moveTo(hx,pad.top);ctx.lineTo(hx,pad.top+cH);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(pad.left,hy);ctx.lineTo(pad.left+cW,hy);ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();ctx.arc(hx,hy,6,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();
+      // Y tag
+      ctx.fillStyle=color;ctx.fillRect(0,hy-11,pad.left-3,22);
+      ctx.fillStyle='white';ctx.font='bold 9px Arial';ctx.textAlign='center';
+      ctx.fillText(pts[hlIdx].toFixed(2)+'%',(pad.left-3)/2,hy+3);
+    }
+  }
+
+  draw(null);
+
+  function getIdx(cx){var r=canvas.getBoundingClientRect();var sx=canvas.width/r.width;return Math.max(0,Math.min(pts.length-1,Math.round(((cx-r.left)*sx-pad.left)/cW*(pts.length-1))));}
+  function showTip(idx){
+    var tip=document.getElementById(tipId),td=document.getElementById(dayId),tv=document.getElementById(valId);
+    if(!tip)return;tip.style.display='block';
+    var dayNum=Math.round(idx/(pts.length-1)*126);
+    var mo=Math.ceil((dayNum+1)/21)||1;if(mo>6)mo=6;
+    td.textContent='Month '+mo+', Day '+((dayNum%21)||21);
+    var v=pts[idx];
+    tv.textContent=(v>=0?'+':'')+v.toFixed(2)+'%';
+  }
+  canvas.addEventListener('mousemove',function(e){var i=getIdx(e.clientX);draw(i);showTip(i);});
+  canvas.addEventListener('mouseleave',function(){draw(null);var t=document.getElementById(tipId);if(t)t.style.display='none';});
+  canvas.addEventListener('touchmove',function(e){e.preventDefault();var i=getIdx(e.touches[0].clientX);draw(i);showTip(i);},{passive:false});
+}
+
+window.addEventListener('load',function(){
+  drawChart('chartA',dA,'#0F6E56','tooltipA','ttDayA','ttValA');
+  drawChart('chartB',dB,'#6B21A8','tooltipB','ttDayB','ttValB');
+});
+window.addEventListener('resize',function(){
+  drawChart('chartA',dA,'#0F6E56','tooltipA','ttDayA','ttValA');
+  drawChart('chartB',dB,'#6B21A8','tooltipB','ttDayB','ttValB');
+});
+</script>
+{% endblock %}
